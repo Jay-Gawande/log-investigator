@@ -1,0 +1,256 @@
+{
+  "status": "ok",
+  "incident": "Users reported failures around 2 PM",
+  "requested_range": {
+    "start": "2026-10-01 00:00:00",
+    "end": "2026-10-01 23:59:59"
+  },
+  "period": {
+    "start": "2026-10-01 14:05:00",
+    "end": "2026-10-01 14:17:00",
+    "bad_lines_in_window": 180,
+    "peak_bad_per_minute": 24,
+    "baseline_bad_per_minute": 0.0,
+    "other_windows_found": 0
+  },
+  "services": [
+    {
+      "service": "auth-service",
+      "errors": 90,
+      "warns": 0,
+      "total_lines": 164,
+      "first_error": "2026-10-01 14:05:06.383000",
+      "avg_latency_ms": 33.0
+    },
+    {
+      "service": "api-gateway",
+      "errors": 0,
+      "warns": 90,
+      "total_lines": 254,
+      "first_error": null,
+      "avg_latency_ms": 28.0
+    },
+    {
+      "service": "db-service",
+      "errors": 0,
+      "warns": 0,
+      "total_lines": 74,
+      "first_error": null,
+      "avg_latency_ms": 51.0
+    },
+    {
+      "service": "order-service",
+      "errors": 0,
+      "warns": 0,
+      "total_lines": 74,
+      "first_error": null,
+      "avg_latency_ms": 43.0
+    }
+  ],
+  "error_groups": [
+    {
+      "service": "api-gateway",
+      "level": "WARN",
+      "error_type": "AUTH_FAILED",
+      "pattern": "<n> returned to client",
+      "count": 90,
+      "first_seen": "2026-10-01 14:05:06.393000",
+      "last_seen": "2026-10-01 14:16:55.197000"
+    },
+    {
+      "service": "auth-service",
+      "level": "ERROR",
+      "error_type": "AUTH_FAILED",
+      "pattern": "JWT signature verification failed",
+      "count": 90,
+      "first_seen": "2026-10-01 14:05:06.383000",
+      "last_seen": "2026-10-01 14:16:55.187000"
+    }
+  ],
+  "traces": {
+    "requests_sampled": 90,
+    "common_paths": [
+      {
+        "path": "api-gateway:INFO > auth-service:ERROR > api-gateway:WARN",
+        "count": 90
+      }
+    ],
+    "sample_traces": [
+      {
+        "request_id": "03f6cbf4-5557-4dd8-9fa3-8836f90f4483",
+        "events": [
+          {
+            "ts": "2026-10-01 14:10:37.485000",
+            "service": "api-gateway",
+            "level": "INFO",
+            "error_type": null,
+            "message": "request received"
+          },
+          {
+            "ts": "2026-10-01 14:10:37.505000",
+            "service": "auth-service",
+            "level": "ERROR",
+            "error_type": "AUTH_FAILED",
+            "message": "JWT signature verification failed"
+          },
+          {
+            "ts": "2026-10-01 14:10:37.515000",
+            "service": "api-gateway",
+            "level": "WARN",
+            "error_type": "AUTH_FAILED",
+            "message": "401 returned to client"
+          }
+        ]
+      },
+      {
+        "request_id": "0a7645a0-7d11-467f-ae9b-e8937beb9798",
+        "events": [
+          {
+            "ts": "2026-10-01 14:08:41.055000",
+            "service": "api-gateway",
+            "level": "INFO",
+            "error_type": null,
+            "message": "request received"
+          },
+          {
+            "ts": "2026-10-01 14:08:41.075000",
+            "service": "auth-service",
+            "level": "ERROR",
+            "error_type": "AUTH_FAILED",
+            "message": "JWT signature verification failed"
+          },
+          {
+            "ts": "2026-10-01 14:08:41.085000",
+            "service": "api-gateway",
+            "level": "WARN",
+            "error_type": "AUTH_FAILED",
+            "message": "401 returned to client"
+          }
+        ]
+      },
+      {
+        "request_id": "0b741833-121d-45ce-99ef-ea822feac23d",
+        "events": [
+          {
+            "ts": "2026-10-01 14:07:36.900000",
+            "service": "api-gateway",
+            "level": "INFO",
+            "error_type": null,
+            "message": "request received"
+          },
+          {
+            "ts": "2026-10-01 14:07:36.920000",
+            "service": "auth-service",
+            "level": "ERROR",
+            "error_type": "AUTH_FAILED",
+            "message": "JWT signature verification failed"
+          },
+          {
+            "ts": "2026-10-01 14:07:36.930000",
+            "service": "api-gateway",
+            "level": "WARN",
+            "error_type": "AUTH_FAILED",
+            "message": "401 returned to client"
+          }
+        ]
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "service": "auth-service",
+      "level": "ERROR",
+      "error_type": "AUTH_FAILED",
+      "first_seen": "2026-10-01 14:05:06.383000",
+      "last_seen": "2026-10-01 14:16:55.187000",
+      "occurrences": 90
+    },
+    {
+      "service": "api-gateway",
+      "level": "WARN",
+      "error_type": "AUTH_FAILED",
+      "first_seen": "2026-10-01 14:05:06.393000",
+      "last_seen": "2026-10-01 14:16:55.197000",
+      "occurrences": 90
+    }
+  ],
+  "hypothesis": {
+    "root_cause_service": "auth-service",
+    "root_cause_error_type": "AUTH_FAILED",
+    "explanation": "The incident began at 2026-10-01 14:05:06.383000 when auth-service encountered 90 occurrences of AUTH_FAILED with the error message JWT signature verification failed. The failure then propagated to api-gateway, which recorded 90 warnings with error type AUTH_FAILED returning 401 to clients.",
+    "propagation_path": [
+      "auth-service",
+      "api-gateway"
+    ],
+    "confidence": 1.0,
+    "source": "llm"
+  },
+  "verification": {
+    "error_exists_in_window": true,
+    "appeared_first": true,
+    "coverage_of_failing_requests": 1.0,
+    "coverage_ok": true,
+    "verified": true
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "hypothesis": {
+        "root_cause_service": "auth-service",
+        "root_cause_error_type": "AUTH_FAILED",
+        "explanation": "The incident began at 2026-10-01 14:05:06.383000 when auth-service encountered 90 occurrences of AUTH_FAILED with the error message JWT signature verification failed. The failure then propagated to api-gateway, which recorded 90 warnings with error type AUTH_FAILED returning 401 to clients.",
+        "propagation_path": [
+          "auth-service",
+          "api-gateway"
+        ],
+        "confidence": 1.0
+      },
+      "verification": {
+        "error_exists_in_window": true,
+        "appeared_first": true,
+        "coverage_of_failing_requests": 1.0,
+        "coverage_ok": true,
+        "verified": true
+      }
+    }
+  ],
+  "agent": {
+    "engine": "langgraph",
+    "tool_calls": 0,
+    "llm_calls": 2,
+    "steps": [
+      {
+        "node": "collect",
+        "at": "2026-12-03T15:12:12.447",
+        "note": "anomalous period 2026-10-01 14:05:00 -> 2026-10-01 14:17:00",
+        "services": [
+          "auth-service",
+          "api-gateway",
+          "db-service",
+          "order-service"
+        ]
+      },
+      {
+        "node": "plan",
+        "at": "2026-12-03T15:12:13.630",
+        "action": "finish",
+        "thought": "The baseline evidence clearly shows that auth-service encounters JWT signature verification failures, leading to 401 Unauthorized responses at the api-gateway. We have sufficient evidence to name the root cause.",
+        "llm_ms": 1174
+      },
+      {
+        "node": "propose",
+        "at": "2026-12-03T15:12:14.859",
+        "service": "auth-service",
+        "error_type": "AUTH_FAILED",
+        "confidence": 1.0,
+        "llm_ms": 1228
+      },
+      {
+        "node": "verify",
+        "at": "2026-12-03T15:12:14.868",
+        "verified": true,
+        "attempt": 1
+      }
+    ]
+  }
+}

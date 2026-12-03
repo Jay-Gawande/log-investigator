@@ -11,6 +11,7 @@ from .explore.queries import MAX_RANGE
 from .explore.router import router as explore_router
 from .investigator.pipeline import investigate
 from .investigator.report import to_markdown
+from .agent.runner import investigate_agent
 
 app = FastAPI(
     title="Agentic Log Investigation System",
@@ -86,3 +87,14 @@ def render_report(result: dict[str, Any]):
         return to_markdown(result)
     except (KeyError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=422, detail=f"incomplete investigation result: {exc}")
+
+@app.post("/investigate/agent")
+def run_agent_investigation(req: InvestigationRequest):
+    """Same investigation, run by the LangGraph agent. Adds an "agent" key with the steps."""
+    return investigate_agent(req.description, req.start, req.end)
+
+
+@app.post("/investigate/agent/report", response_class=PlainTextResponse)
+def run_agent_report(req: InvestigationRequest):
+    """Agent investigation returned as a Markdown report."""
+    return to_markdown(investigate_agent(req.description, req.start, req.end))

@@ -1,0 +1,115 @@
+{
+  "status": "ok",
+  "incident": "Users reported failures around 2 PM",
+  "requested_range": {
+    "start": "2026-10-01 00:00:00",
+    "end": "2026-10-01 23:59:59"
+  },
+  "period": {
+    "start": "2026-10-01 14:05:00",
+    "end": "2026-10-01 14:16:00",
+    "bad_lines_in_window": 92,
+    "peak_bad_per_minute": 13,
+    "baseline_bad_per_minute": 0.0,
+    "other_windows_found": 0
+  },
+  "services": [
+    {
+      "service": "api-gateway",
+      "errors": 0,
+      "warns": 0,
+      "total_lines": 143,
+      "first_error": null,
+      "avg_latency_ms": 42.0
+    },
+    {
+      "service": "auth-service",
+      "errors": 0,
+      "warns": 0,
+      "total_lines": 143,
+      "first_error": null,
+      "avg_latency_ms": 44.0
+    },
+    {
+      "service": "db-service",
+      "errors": 0,
+      "warns": 92,
+      "total_lines": 143,
+      "first_error": null,
+      "avg_latency_ms": 2324.0
+    },
+    {
+      "service": "order-service",
+      "errors": 0,
+      "warns": 0,
+      "total_lines": 143,
+      "first_error": null,
+      "avg_latency_ms": 48.0
+    }
+  ],
+  "error_groups": [
+    {
+      "service": "db-service",
+      "level": "WARN",
+      "error_type": "SLOW_QUERY",
+      "pattern": "slow query detected",
+      "count": 92,
+      "first_seen": "2026-10-01 14:05:02.794000",
+      "last_seen": "2026-10-01 14:15:56.307000"
+    }
+  ],
+  "traces": {
+    "requests_sampled": 0,
+    "common_paths": [],
+    "sample_traces": []
+  },
+  "timeline": [
+    {
+      "service": "db-service",
+      "level": "WARN",
+      "error_type": "SLOW_QUERY",
+      "first_seen": "2026-10-01 14:05:02.794000",
+      "last_seen": "2026-10-01 14:15:56.307000",
+      "occurrences": 92
+    }
+  ],
+  "hypothesis": {
+    "root_cause_service": "db-service",
+    "root_cause_error_type": "SLOW_QUERY",
+    "explanation": "An incident occurred between 2026-10-01 14:05:00 and 2026-10-01 14:16:00 involving db-service, which experienced 92 warnings related to slow queries. The average latency for db-service spiked to 2324.0 milliseconds while other services remained unaffected with low latencies. No other errors or services were implicated in the failure.",
+    "propagation_path": [
+      "db-service"
+    ],
+    "confidence": 1.0,
+    "source": "llm"
+  },
+  "verification": {
+    "error_exists_in_window": true,
+    "appeared_first": true,
+    "coverage_of_failing_requests": 1.0,
+    "coverage_ok": true,
+    "verified": true
+  },
+  "attempts": [
+    {
+      "attempt": 1,
+      "hypothesis": {
+        "root_cause_service": "db-service",
+        "root_cause_error_type": "SLOW_QUERY",
+        "explanation": "An incident occurred between 2026-10-01 14:05:00 and 2026-10-01 14:16:00 involving db-service, which experienced 92 warnings related to slow queries. The average latency for db-service spiked to 2324.0 milliseconds while other services remained unaffected with low latencies. No other errors or services were implicated in the failure.",
+        "propagation_path": [
+          "db-service"
+        ],
+        "confidence": 1.0,
+        "source": "llm"
+      },
+      "verification": {
+        "error_exists_in_window": true,
+        "appeared_first": true,
+        "coverage_of_failing_requests": 1.0,
+        "coverage_ok": true,
+        "verified": true
+      }
+    }
+  ]
+}
