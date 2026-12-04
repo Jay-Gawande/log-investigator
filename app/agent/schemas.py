@@ -22,7 +22,10 @@ class Hypothesis(BaseModel):
 class NextAction(BaseModel):
     """The next step of the investigation: call exactly one tool, or finish."""
 
-    thought: str = Field(description="One short sentence: why this step.")
+    thought: str = Field(
+        description="One short sentence explaining why this step."
+    )
+
     action: Literal[
         "get_error_groups",
         "search_logs",
@@ -30,11 +33,12 @@ class NextAction(BaseModel):
         "compare_windows",
         "latency_by_service",
         "finish",
-    ] = Field(description="Which tool to call, or 'finish' when the evidence is enough.")
-    service: str = Field(description="Service filter. Empty string if unused.")
-    level: str = Field(description="Log level filter (INFO, WARN or ERROR). Empty string if unused.")
-    error_type: str = Field(description="Error type filter. Empty string if unused.")
-    text: str = Field(description="Text that must appear in the log message. Empty string if unused.")
-    request_id: str = Field(description="Request UUID for trace_request. Empty string if unused.")
-    minutes_before: int = Field(description="Look-back minutes for compare_windows / latency_by_service. 0 if unused.")
-    limit: int = Field(description="Maximum number of rows or groups to return. 0 if unused.")
+    ]
+
+    service: str = ""
+    level: str = ""
+    error_type: str = ""
+    text: str = ""
+    request_id: str = ""
+    minutes_before: int = 0
+    limit: int = 100

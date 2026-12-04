@@ -12,6 +12,7 @@ from .explore.router import router as explore_router
 from .investigator.pipeline import investigate
 from .investigator.report import to_markdown
 from .agent.runner import investigate_agent
+from .llm_providers import get_chain
 
 app = FastAPI(
     title="Agentic Log Investigation System",
@@ -98,3 +99,8 @@ def run_agent_investigation(req: InvestigationRequest):
 def run_agent_report(req: InvestigationRequest):
     """Agent investigation returned as a Markdown report."""
     return to_markdown(investigate_agent(req.description, req.start, req.end))
+
+@app.get("/llm/status")
+def llm_status():
+    """Which LLM providers are configured and whether any is currently skipped after a failure. No keys are shown."""
+    return get_chain().status()

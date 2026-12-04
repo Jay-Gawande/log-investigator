@@ -25,6 +25,7 @@ def investigate_agent(description, start, end):
         },
         config={"recursion_limit": _recursion_limit()},
     )
+    
 
     result = final["result"]
     steps = to_jsonable(final.get("steps", []))

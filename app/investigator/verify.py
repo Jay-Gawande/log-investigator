@@ -22,13 +22,6 @@ def verify(hypothesis, start, end):
     # Check 1: the claimed error really occurs in the window
     check_exists = not claimed.empty
 
-    # Check 2: it appeared first (within 1 second) among significant groups
-    check_first = bool(
-        check_exists
-        and claimed["first_seen"].min() <= tl["first_seen"].min() + pd.Timedelta(seconds=1)
-    )
-
-    # Check 3: it is present in most failing requests
     lines = query_df("""
         SELECT request_id, service, error_type
         FROM logs
@@ -37,9 +30,22 @@ def verify(hypothesis, start, end):
     sig = tl[["service", "error_type"]].drop_duplicates()
     lines = lines.merge(sig, on=["service", "error_type"])
     total = lines["request_id"].nunique()
-    hit = lines[(lines["service"] == svc) & (lines["error_type"] == et)]["request_id"].nunique()
-    coverage = hit / total if total else 0.0
+    is_claimed = (lines["service"] == svc) & (lines["error_type"] == et)
+    hit_ids = set(lines.loc[is_claimed, "request_id"])
+
+    # Check 3: it is present in most failing requests
+    coverage = len(hit_ids) / total if total else 0.0
     check_coverage = coverage >= 0.5
+
+    # Check 2: among the error groups that occur in the SAME requests as the claim, it appeared first
+    # (within 1 second). An unrelated burst elsewhere in the window can no longer block the real cause.
+    related = lines[lines["request_id"].isin(hit_ids)][["service", "error_type"]].drop_duplicates()
+    tl_related = tl.merge(related, on=["service", "error_type"])
+    check_first = bool(
+        check_exists
+        and not tl_related.empty
+        and claimed["first_seen"].min() <= tl_related["first_seen"].min() + pd.Timedelta(seconds=1)
+    )
 
     return {
         "error_exists_in_window": bool(check_exists),

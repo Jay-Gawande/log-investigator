@@ -2,6 +2,7 @@
 import json
 
 from .tools import tool_catalog
+from ..config import AGENT_PROMPT_CHARS
 
 MAX_EVIDENCE_CHARS = 20000
 MAX_OBS_CHARS = 2500
@@ -54,6 +55,8 @@ Observations from your investigation:
 Decide which single (service, error_type) is the ROOT cause: the first thing that broke, not the downstream symptoms.
 Use service and error type names exactly as they appear in the evidence. In the explanation use numbers from the evidence."""
 
+# (evidence chars, observations shown, chars per observation), tried in order until the prompt fits
+LEVELS = [(12000, 8, 2500), (6000, 5, 1200), (3000, 3, 600), (1500, 2, 300)]
 
 def _data(obj, limit):
     text = json.dumps(obj, default=str, separators=(",", ":"))
@@ -62,19 +65,38 @@ def _data(obj, limit):
         text = text[:limit] + "...[truncated]"
     return text
 
+def _compact_evidence(evidence):
+    """Most important parts first, so any truncation cuts the least useful part."""
+    traces = evidence.get("traces") or {}
+    samples = traces.get("sample_traces") or []
+    return {
+        "period": evidence.get("period"),
+        "timeline": evidence.get("timeline"),
+        "services": evidence.get("services"),
+        "error_groups": (evidence.get("error_groups") or [])[:8],
+        "common_paths": (traces.get("common_paths") or [])[:3],
+        "sample_trace": samples[0] if samples else None,
+    }
 
-def _observations_block(observations):
+def _observations_block(observations, shown_max, obs_chars):
     if not observations:
         return "(none yet)"
-    shown = observations[-MAX_OBS_SHOWN:]
+    shown = observations[-shown_max:]
     first_index = len(observations) - len(shown) + 1
     lines = []
     for i, o in enumerate(shown, start=first_index):
         body = {"error": o["error"]} if o.get("error") else o.get("output")
         args = json.dumps(o.get("args", {}), default=str)
-        lines.append(f"[{i}] {o['tool']}({args}) -> {_data(body, MAX_OBS_CHARS)}")
+        lines.append(f"[{i}] {o['tool']}({args}) -> {_data(body, obs_chars)}")
     return "\n".join(lines)
 
+def _fit(build):
+    """Build the prompt at the richest level that fits AGENT_PROMPT_CHARS."""
+    for level in LEVELS:
+        prompt = build(*level)
+        if len(prompt) <= AGENT_PROMPT_CHARS:
+            return prompt
+    return prompt
 
 def _rejected_block(attempts_log):
     rejected = [
@@ -96,20 +118,22 @@ def _rejected_block(attempts_log):
 
 
 def build_plan_prompt(state, tools, remaining):
-    return PLAN_TEMPLATE.format(
+    evidence = _compact_evidence(state["evidence"])
+    return _fit(lambda ev, shown, obs: PLAN_TEMPLATE.format(
         remaining=remaining,
         catalog=tool_catalog(tools),
         description=state["description"],
-        evidence=_data(state["evidence"], MAX_EVIDENCE_CHARS),
+        evidence=_data(evidence, ev),
         rejected=_rejected_block(state.get("attempts_log", [])),
-        observations=_observations_block(state.get("observations", [])),
-    )
+        observations=_observations_block(state.get("observations", []), shown, obs),
+    ))
 
 
 def build_propose_prompt(state):
-    return PROPOSE_TEMPLATE.format(
+    evidence = _compact_evidence(state["evidence"])
+    return _fit(lambda ev, shown, obs: PROPOSE_TEMPLATE.format(
         description=state["description"],
-        evidence=_data(state["evidence"], MAX_EVIDENCE_CHARS),
+        evidence=_data(evidence, ev),
         rejected=_rejected_block(state.get("attempts_log", [])),
-        observations=_observations_block(state.get("observations", [])),
-    )
+        observations=_observations_block(state.get("observations", []), shown, obs),
+    ))

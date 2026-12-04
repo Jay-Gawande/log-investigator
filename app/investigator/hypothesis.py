@@ -2,11 +2,12 @@ import json
 import math
 
 import pandas as pd
-from openai import OpenAI
 
-from ..config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+from ..config import LLM_MODEL
+from ..llm_providers import FailoverOpenAI
 
-client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+# Same call shape as the OpenAI client, but tries the primary provider first and fails over (llm_providers.py).
+client = FailoverOpenAI()
 
 PROMPT = """You are an experienced site reliability engineer investigating a software incident.
 Use ONLY the evidence below. Do not invent services, errors or numbers.

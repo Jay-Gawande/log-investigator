@@ -80,7 +80,8 @@ def plan(state: AgentState) -> dict:
         return _llm_failure(state, "plan", ex)
     return {
         "next_action": action,
-        "steps": [_step("plan", action=action["action"], thought=action["thought"], llm_ms=_ms(t0))],
+        "steps": [_step("plan", action=action["action"], thought=action["thought"],
+                llm_ms=_ms(t0), prompt_chars=len(prompt))],
     }
 
 
@@ -123,8 +124,8 @@ def propose(state: AgentState) -> dict:
     return {
         "hypothesis": hyp,
         "steps": [_step("propose", service=hyp["root_cause_service"],
-                        error_type=hyp["root_cause_error_type"],
-                        confidence=hyp["confidence"], llm_ms=_ms(t0))],
+                error_type=hyp["root_cause_error_type"],
+                confidence=hyp["confidence"], llm_ms=_ms(t0), prompt_chars=len(prompt))],
     }
 
 

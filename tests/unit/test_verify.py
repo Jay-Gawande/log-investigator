@@ -105,3 +105,15 @@ def test_missing_keys_in_hypothesis_do_not_crash(patch_db, timeline_rows, ts):
     patch_db(timeline_rows, outage_lines())
     v = verify_mod.verify({}, ts("14:05:00"), ts("14:17:00"))
     assert v["verified"] is False
+
+def test_unrelated_earlier_burst_does_not_block_the_real_root_cause(patch_db, timeline_rows, ts):
+    rows = [dict(r) for r in timeline_rows]
+    rows[0] = {**rows[0], "first_seen": ts("13:58:00"), "occurrences": 60}   # decoy: significant and earlier
+    lines = outage_lines(100) + [(f"d{i}", "auth-service", "BAD_PASSWORD") for i in range(60)]
+    patch_db(rows, lines)
+
+    real = verify_mod.verify(hyp("db-service", "DB_CONNECTION_FAILED"), ts("13:58:00"), ts("14:17:00"))
+    decoy = verify_mod.verify(hyp("auth-service", "BAD_PASSWORD"), ts("13:58:00"), ts("14:17:00"))
+
+    assert real["appeared_first"] is True and real["verified"] is True    # coverage 100/160
+    assert decoy["verified"] is False                                     # coverage 60/160
