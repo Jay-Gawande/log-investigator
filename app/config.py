@@ -37,3 +37,6 @@ AGENT_PROMPT_CHARS = int(os.environ.get("AGENT_PROMPT_CHARS", "16000"))
 
 # auto | function_calling | json_schema.  auto = json_schema for local Ollama, function_calling for hosted providers
 LLM_STRUCTURED_METHOD = os.environ.get("LLM_STRUCTURED_METHOD", "auto")
+
+# SQLite file where agent runs are stored (one thread per investigation)
+AGENT_DB_PATH = os.environ.get("AGENT_DB_PATH", "data/agent_checkpoints.sqlite")

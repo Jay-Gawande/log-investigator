@@ -20,7 +20,7 @@ from . import nodes
 from .state import AgentState
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     g = StateGraph(AgentState)
 
     g.add_node("collect", nodes.collect)
@@ -50,9 +50,23 @@ def build_graph():
     g.add_edge("fallback", "finalize")
     g.add_edge("finalize", END)
 
-    return g.compile()
+    return g.compile(checkpointer=checkpointer)
 
 
 @lru_cache(maxsize=1)
 def get_graph():
     return build_graph()
+
+@lru_cache(maxsize=1)
+def get_persistent_graph():
+    """Same graph with a SQLite checkpointer: every step of every run is stored under its thread_id."""
+    import sqlite3
+    from pathlib import Path
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    from ..config import AGENT_DB_PATH
+
+    Path(AGENT_DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(AGENT_DB_PATH, check_same_thread=False)  # FastAPI serves requests from several threads
+    return build_graph(SqliteSaver(conn))

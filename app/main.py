@@ -1,17 +1,19 @@
 import os
 from datetime import datetime
 from typing import Any
+import uuid
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from .explore.queries import MAX_RANGE
+from .explore.queries import MAX_RANGE, UUID_RE
 from .explore.router import router as explore_router
 from .investigator.pipeline import investigate
 from .investigator.report import to_markdown
-from .agent.runner import investigate_agent
+from .agent.runner import investigate_agent, load_investigation
+from .agent.streaming import stream_investigation
 from .llm_providers import get_chain
 
 app = FastAPI(
@@ -91,8 +93,28 @@ def render_report(result: dict[str, Any]):
 
 @app.post("/investigate/agent")
 def run_agent_investigation(req: InvestigationRequest):
-    """Same investigation, run by the LangGraph agent. Adds an "agent" key with the steps."""
-    return investigate_agent(req.description, req.start, req.end)
+    """Same investigation, run by the LangGraph agent. Adds "agent" (steps) and "investigation_id"."""
+    return investigate_agent(req.description, req.start, req.end, thread_id=str(uuid.uuid4()))
+
+@app.post("/investigate/agent/stream")
+def stream_agent_investigation(req: InvestigationRequest):
+    """Server-Sent Events: a 'step' event for every agent step, then 'result' (or 'error')."""
+    return StreamingResponse(
+        stream_investigation(req.description, req.start, req.end),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/investigations/{investigation_id}")
+def get_investigation(investigation_id: str):
+    """A stored agent run: its steps and, when finished, its result."""
+    if not UUID_RE.match(investigation_id):
+        raise HTTPException(status_code=422, detail="investigation_id must be a UUID")
+    stored = load_investigation(investigation_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="investigation not found")
+    return stored
 
 
 @app.post("/investigate/agent/report", response_class=PlainTextResponse)

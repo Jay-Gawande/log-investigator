@@ -2,7 +2,7 @@
 plus an "agent" key with the engine name, counters and the ordered steps."""
 from ..config import AGENT_MAX_ATTEMPTS, AGENT_MAX_TOOL_CALLS
 from ..investigator.pipeline import to_jsonable
-from .graph import get_graph
+from .graph import get_graph, get_persistent_graph
 
 
 def _recursion_limit() -> int:
@@ -11,28 +11,60 @@ def _recursion_limit() -> int:
     return per_attempt * AGENT_MAX_ATTEMPTS + 10
 
 
-def investigate_agent(description, start, end):
-    """Run the LangGraph agent: incident -> report data (same keys as investigate())."""
-    final = get_graph().invoke(
-        {
-            "description": description,
-            "start": start,
-            "end": end,
-            "attempts_log": [],
-            "observations": [],
-            "steps": [],
-            "llm_failed": False,
-        },
-        config={"recursion_limit": _recursion_limit()},
-    )
-    
+def initial_state(description, start, end) -> dict:
+    return {
+        "description": description,
+        "start": start,
+        "end": end,
+        "attempts_log": [],
+        "observations": [],
+        "steps": [],
+        "llm_failed": False,
+    }
 
-    result = final["result"]
-    steps = to_jsonable(final.get("steps", []))
-    result["agent"] = {
+
+def run_config(thread_id=None) -> dict:
+    config = {"recursion_limit": _recursion_limit()}
+    if thread_id:
+        config["configurable"] = {"thread_id": thread_id}
+    return config
+
+
+def agent_summary(steps) -> dict:
+    return {
         "engine": "langgraph",
         "tool_calls": sum(1 for s in steps if s["node"] == "run_tool"),
         "llm_calls": sum(1 for s in steps if s["node"] in ("plan", "propose") and s.get("llm_ms") is not None),
         "steps": steps,
     }
+
+
+def build_response(values, thread_id=None) -> dict:
+    """Final result + agent summary, from a final or stored graph state."""
+    result = dict(values["result"])
+    result["agent"] = agent_summary(to_jsonable(values.get("steps", [])))
+    if thread_id:
+        result["investigation_id"] = thread_id
     return result
+
+
+def investigate_agent(description, start, end, thread_id=None):
+    """Run the LangGraph agent: incident -> report data (same keys as investigate()).
+    With a thread_id the run is stored (SQLite) and can be read back with load_investigation()."""
+    graph = get_persistent_graph() if thread_id else get_graph()
+    final = graph.invoke(initial_state(description, start, end), config=run_config(thread_id))
+    return build_response(final, thread_id)
+
+
+def load_investigation(thread_id):
+    """A stored run, or None when the id is unknown."""
+    snapshot = get_persistent_graph().get_state({"configurable": {"thread_id": thread_id}})
+    values = snapshot.values
+    if not values:
+        return None
+    return {
+        "investigation_id": thread_id,
+        "done": not snapshot.next,
+        "result": build_response(values, thread_id) if values.get("result") else None,
+        "steps": to_jsonable(values.get("steps", [])),
+    }
