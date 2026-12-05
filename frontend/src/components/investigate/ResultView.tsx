@@ -16,7 +16,14 @@ import {
   VerificationPanel,
 } from "./panels";
 
-type TabId = "timeline" | "verification" | "attempts" | "services" | "traces" | "report" | "raw";
+type TabId =
+  | "timeline"
+  | "verification"
+  | "attempts"
+  | "services"
+  | "traces"
+  | "report"
+  | "raw";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "timeline", label: "Timeline" },
@@ -43,26 +50,51 @@ function ResultHeader({ result }: { result: OkResult }) {
   return (
     <Card className="animate-fade-in">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={v.verified ? "green" : "red"}>{v.verified ? "Verified" : "Not verified"}</Badge>
-        {typeof h.confidence === "number" && <Badge tone="blue">Confidence {pct(h.confidence)}</Badge>}
+        <Badge tone={v.verified ? "green" : "red"}>
+          {v.verified ? "Verified" : "Not verified"}
+        </Badge>
+        {typeof h.confidence === "number" && (
+          <Badge tone="blue">Confidence {pct(h.confidence)}</Badge>
+        )}
         {h.source === "llm" && <Badge tone="teal">LLM</Badge>}
-        {h.source === "rule_based_fallback" && <Badge tone="amber">Rule-based fallback</Badge>}
+        {h.source === "rule_based_fallback" && (
+          <Badge tone="amber">Rule-based fallback</Badge>
+        )}
+        {result.agent && (
+          <Badge tone="gray">
+            Agent: {result.agent.tool_calls} tool calls,{" "}
+            {result.agent.llm_calls} LLM calls
+          </Badge>
+        )}
       </div>
-      <p className="mt-3 text-xs uppercase tracking-wide text-slate-500">Root cause</p>
+      <p className="mt-3 text-xs uppercase tracking-wide text-slate-500">
+        Root cause
+      </p>
       <h2 className="text-2xl font-semibold">{h.root_cause_service}</h2>
-      <p className="font-mono text-sm text-slate-600 dark:text-slate-400">{h.root_cause_error_type}</p>
+      <p className="font-mono text-sm text-slate-600 dark:text-slate-400">
+        {h.root_cause_error_type}
+      </p>
 
       {h.propagation_path && h.propagation_path.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Propagation path">
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2"
+          aria-label="Propagation path"
+        >
           {h.propagation_path.map((s, i) => (
             <span key={`${s}-${i}`} className="flex items-center gap-2">
-              {i > 0 && <span className="text-slate-400" aria-hidden="true">&rsaquo;</span>}
+              {i > 0 && (
+                <span className="text-slate-400" aria-hidden="true">
+                  &rsaquo;
+                </span>
+              )}
               <Badge tone={i === 0 ? "teal" : "gray"}>{s}</Badge>
             </span>
           ))}
         </div>
       )}
-      {h.explanation && <p className="mt-3 text-sm leading-relaxed">{h.explanation}</p>}
+      {h.explanation && (
+        <p className="mt-3 text-sm leading-relaxed">{h.explanation}</p>
+      )}
     </Card>
   );
 }
@@ -79,9 +111,15 @@ function PeriodSection({ result }: { result: OkResult }) {
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Start" value={fmtTs(p.start).slice(0, 19)} />
         <Stat label="End" value={fmtTs(p.end).slice(0, 19)} />
-        <Stat label="Bad lines" value={p.bad_lines_in_window.toLocaleString()} />
+        <Stat
+          label="Bad lines"
+          value={p.bad_lines_in_window.toLocaleString()}
+        />
         <Stat label="Peak per minute" value={String(p.peak_bad_per_minute)} />
-        <Stat label="Baseline per minute" value={String(p.baseline_bad_per_minute)} />
+        <Stat
+          label="Baseline per minute"
+          value={String(p.baseline_bad_per_minute)}
+        />
         <Stat label="Other windows" value={String(p.other_windows_found)} />
       </div>
       {overview.isPending && <Skeleton className="h-56" />}
@@ -104,8 +142,10 @@ export function ResultView({ result }: { result: InvestigationResult }) {
     return (
       <EmptyState title="No anomalous period found">
         <p>
-          Nothing in {fmtTs(result.requested_range.start)} to {fmtTs(result.requested_range.end)} stood out from the
-          baseline. Try a wider range, or check that logs exist for these dates on the Dashboard.
+          Nothing in {fmtTs(result.requested_range.start)} to{" "}
+          {fmtTs(result.requested_range.end)} stood out from the baseline. Try a
+          wider range, or check that logs exist for these dates on the
+          Dashboard.
         </p>
       </EmptyState>
     );

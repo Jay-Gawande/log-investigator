@@ -11,8 +11,8 @@ def _recursion_limit() -> int:
     return per_attempt * AGENT_MAX_ATTEMPTS + 10
 
 
-def initial_state(description, start, end) -> dict:
-    return {
+def initial_state(description, start, end, human_review=False) -> dict:
+    state = {
         "description": description,
         "start": start,
         "end": end,
@@ -21,6 +21,9 @@ def initial_state(description, start, end) -> dict:
         "steps": [],
         "llm_failed": False,
     }
+    if human_review:
+        state["human_review"] = True  # only used once the review step exists in the graph
+    return state
 
 
 def run_config(thread_id=None) -> dict:

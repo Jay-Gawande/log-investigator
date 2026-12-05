@@ -125,6 +125,8 @@ export type Attempt = {
 type ResultBase = {
   incident: string;
   requested_range: { start: string; end: string };
+  agent?: AgentInfo;
+  investigation_id?: string;
 };
 
 export type NoAnomalyResult = ResultBase & { status: "no_anomaly_found" };
@@ -144,3 +146,72 @@ export type OkResult = ResultBase & {
 export type InvestigationResult = OkResult | NoAnomalyResult;
 
 export type InvestigateRequest = { description: string; start: string; end: string };
+
+export type AgentStep = {
+  node: string;
+  at: string;
+  note?: string;
+  services?: string[];
+  action?: string;
+  thought?: string;
+  llm_ms?: number;
+  prompt_chars?: number;
+  tool?: string;
+  args?: Record<string, unknown>;
+  error?: string | null;
+  tool_ms?: number;
+  preview?: string;
+  service?: string;
+  error_type?: string;
+  confidence?: number;
+  hypothesis?: Partial<Hypothesis>;
+  verification?: Partial<Verification>;
+  verified?: boolean;
+  attempt?: number;
+  decision?: "approve" | "override";
+};
+
+export type AgentInfo = { engine: string; tool_calls: number; llm_calls: number; steps: AgentStep[] };
+
+export type StoredInvestigation = {
+  investigation_id: string;
+  done: boolean;
+  result: InvestigationResult | null;
+  steps: AgentStep[];
+  review?: ReviewRequest | null;
+};
+
+export type AgentEvent =
+  | { event: "start"; data: { investigation_id: string } }
+  | { event: "step"; data: AgentStep }
+  | { event: "review"; data: ReviewRequest }
+  | { event: "result"; data: InvestigationResult }
+  | { event: "error"; data: { message: string } };
+
+export type AgentRequest = InvestigateRequest & { review?: boolean };
+
+export type ReviewCandidate = {
+  service: string;
+  error_type: string | null;
+  first_seen: string;
+  occurrences: number;
+};
+
+export type ReviewRequest = {
+  investigation_id: string;
+  reasons: string[];
+  hypothesis: Hypothesis;
+  verification: Verification;
+  candidates: ReviewCandidate[];
+};
+
+export type ReviewDecision =
+  | { action: "approve"; note?: string }
+  | { action: "override"; service: string; error_type: string; note?: string };
+
+export type ReviewRecord = {
+  action: "approve" | "override";
+  note: string;
+  reasons: string[];
+  original: { service: string; error_type: string; confidence: number | null; source: string };
+};

@@ -15,6 +15,14 @@ from .schemas import Hypothesis, NextAction
 from .state import AgentState
 from .tools import build_args, make_tools
 
+PREVIEW_CHARS = 400
+
+
+def _preview(observation, limit=PREVIEW_CHARS):
+    """Short text summary of a tool result, shown in the trace."""
+    body = {"error": observation["error"]} if observation.get("error") else observation.get("output")
+    text = json.dumps(body, default=str, separators=(",", ":"))
+    return text if len(text) <= limit else text[:limit] + "..."
 
 def _step(node, **info):
     return {"node": node, "at": datetime.now().isoformat(timespec="milliseconds"), **info}
@@ -109,7 +117,8 @@ def run_tool(state: AgentState) -> dict:
     return {
         "observations": [observation],
         "tool_calls_used": state["tool_calls_used"] + 1,
-        "steps": [_step("run_tool", tool=name, args=args, error=error, tool_ms=_ms(t0))],
+        "steps": [_step("run_tool", tool=name, args=args, error=error, tool_ms=_ms(t0),
+                        preview=_preview(observation))],
     }
 
 
@@ -124,8 +133,9 @@ def propose(state: AgentState) -> dict:
     return {
         "hypothesis": hyp,
         "steps": [_step("propose", service=hyp["root_cause_service"],
-                error_type=hyp["root_cause_error_type"],
-                confidence=hyp["confidence"], llm_ms=_ms(t0), prompt_chars=len(prompt))],
+                        error_type=hyp["root_cause_error_type"],
+                        confidence=hyp["confidence"], llm_ms=_ms(t0),
+                        prompt_chars=len(prompt), hypothesis=hyp)],
     }
 
 
@@ -137,7 +147,8 @@ def verify_hypothesis(state: AgentState) -> dict:
     return {
         "verification": ver,
         "attempts_log": [entry],
-        "steps": [_step("verify", verified=bool(ver.get("verified")), attempt=state["attempt"])],
+        "steps": [_step("verify", verified=bool(ver.get("verified")), attempt=state["attempt"],
+                        verification=ver)],
     }
 
 
@@ -166,7 +177,7 @@ def fallback(state: AgentState) -> dict:
         "hypothesis": hyp,
         "verification": ver,
         "attempts_log": [entry],
-        "steps": [_step("fallback", verified=bool(ver.get("verified")))],
+        "steps": [_step("fallback", verified=bool(ver.get("verified")), hypothesis=hyp, verification=ver)],
     }
 
 
