@@ -135,6 +135,7 @@ Agent runs started from the API are stored in a SQLite file (`AGENT_DB_PATH`, de
    | `LLM_STRUCTURED_METHOD` | How the agent asks for structured output: `auto` (default), `function_calling` or `json_schema`. `auto` uses `json_schema` for local servers and `function_calling` otherwise |
    | `AGENT_MAX_ATTEMPTS` | Hypothesis attempts before the rule-based fallback. Default 3 |
    | `AGENT_MAX_TOOL_CALLS` | Tool calls the agent may make per attempt. Default 6 |
+   | `AGENT_MAX_TOTAL_TOOL_CALLS` | Tool calls the agent may make in the whole run, across all attempts. Default 12 |
    | `AGENT_PROMPT_CHARS` | Largest prompt the agent sends, in characters (about 3 per token). Keep it well under the model's real context window. Default 16000 |
    | `AGENT_REVIEW_CONFIDENCE` | Confidence below which a run that asked for review pauses. Default 0.6 |
    | `AGENT_DB_PATH` | SQLite file for stored agent runs. Default `data/agent_checkpoints.sqlite` |
