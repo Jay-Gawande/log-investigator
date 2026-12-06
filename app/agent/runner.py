@@ -20,9 +20,8 @@ def initial_state(description, start, end, human_review=False) -> dict:
         "observations": [],
         "steps": [],
         "llm_failed": False,
+        "human_review": bool(human_review),  # True: the run pauses in await_review when its answer is uncertain
     }
-    if human_review:
-        state["human_review"] = True  # only used once the review step exists in the graph
     return state
 
 
@@ -59,8 +58,16 @@ def investigate_agent(description, start, end, thread_id=None):
     return build_response(final, thread_id)
 
 
+def _pending_review(snapshot, thread_id):
+    """What a paused run is waiting for (the payload of its interrupt), or None."""
+    for task in getattr(snapshot, "tasks", None) or ():
+        for item in getattr(task, "interrupts", None) or ():
+            return {"investigation_id": thread_id, **item.value}
+    return None
+
+
 def load_investigation(thread_id):
-    """A stored run, or None when the id is unknown."""
+    """A stored run, or None when the id is unknown. "review" is set while the run waits for a human."""
     snapshot = get_persistent_graph().get_state({"configurable": {"thread_id": thread_id}})
     values = snapshot.values
     if not values:
@@ -70,4 +77,5 @@ def load_investigation(thread_id):
         "done": not snapshot.next,
         "result": build_response(values, thread_id) if values.get("result") else None,
         "steps": to_jsonable(values.get("steps", [])),
+        "review": _pending_review(snapshot, thread_id),
     }

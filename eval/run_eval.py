@@ -34,7 +34,7 @@ SYSTEMS = {"baseline": investigate, "agent": investigate_agent}
 
 COLUMNS = [
     "scenario", "seed", "rep", "system", "status", "correct", "window_ok", "verified", "source",
-    "service", "error_type", "confidence", "attempts", "tool_calls", "llm_calls", "llm_errors",
+    "fallback_reason", "service", "error_type", "confidence", "attempts", "tool_calls", "llm_calls", "llm_errors",
     "models_used", "failovers", "seconds", "error",
 ]
 
@@ -83,6 +83,7 @@ def to_row(scenario, seed, rep, system, result, err, seconds, events):
         "window_ok": ok and right_window(result, scenario),
         "verified": bool(ver.get("verified")) if ok else False,
         "source": hyp.get("source"),
+        "fallback_reason": result.get("fallback_reason") or "",
         "service": service, "error_type": error_type, "confidence": hyp.get("confidence"),
         "attempts": sum(1 for a in attempts if a.get("attempt") != "fallback"),
         "tool_calls": tool_calls, "llm_calls": llm_calls, "llm_errors": len(llm_errors),
@@ -140,6 +141,16 @@ def build_summary(rows, scenario_names, systems):
         if len(g):
             overall.append(["ALL", system] + _stats(g))
     lines += ["## Overall", ""] + _table(header, overall) + [""]
+
+    fb = df[df["source"] == "rule_based_fallback"]
+    lines += ["## Fallbacks by reason", ""]
+    if fb.empty:
+        lines += ["None.", ""]
+    else:
+        counts = fb.groupby(["system", "fallback_reason"], dropna=False).size().reset_index(name="runs")
+        lines += _table(["system", "reason", "runs"],
+                        [[r.system, r.fallback_reason or "(baseline: no reason recorded)", r.runs]
+                         for r in counts.itertuples()]) + [""]
 
     failures = df[~df.correct]
     lines += ["## Incorrect runs", ""]

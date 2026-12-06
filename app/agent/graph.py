@@ -3,14 +3,22 @@
 START -> collect --(no anomaly)--> END
               |
               v
-   +--------> plan --(llm error)--------------------------+
-   |           | \\--(finish)--> propose --(llm error)-----+--> fallback --> finalize --> END
-   |           v                    |                      |                    ^
-   |        run_tool                v                      |                    |
-   |           |                  verify --(verified)-------+--------------------+
-   +-----------+                    |
-                                    +--(not verified, attempts left)--> revise --> plan
-                                    +--(not verified, no attempts left)--> fallback
+   +--------> plan --(llm error)-----------------------------> fallback
+   |           | \\--(finish)--> propose --(llm error)------------^
+   |           v                    |
+   |        run_tool                v
+   +-----------+                  verify --(not verified, attempts left)--> revise --> plan
+                                    |    --(not verified, no attempts left)--> fallback
+                                    +--(verified)--+
+                                                   |      fallback --+
+                                                   v                 v
+                          (review on and answer uncertain?)  <-------+
+                                  | yes                     | no
+                                  v                         v
+                            await_review --(human decides)--> finalize --> END
+
+await_review is a LangGraph interrupt: it needs the persistent graph (a checkpointer). A run that was not
+started with review on never enters it, so evaluation runs never pause.
 """
 from functools import lru_cache
 
@@ -30,6 +38,7 @@ def build_graph(checkpointer=None):
     g.add_node("verify", nodes.verify_hypothesis)
     g.add_node("revise", nodes.revise)
     g.add_node("fallback", nodes.fallback)
+    g.add_node("await_review", nodes.await_review)
     g.add_node("finalize", nodes.finalize)
 
     g.add_edge(START, "collect")
@@ -44,10 +53,13 @@ def build_graph(checkpointer=None):
     )
     g.add_conditional_edges(
         "verify", nodes.route_after_verify,
-        {"finalize": "finalize", "revise": "revise", "fallback": "fallback"},
+        {"finalize": "finalize", "await_review": "await_review", "revise": "revise", "fallback": "fallback"},
     )
     g.add_edge("revise", "plan")
-    g.add_edge("fallback", "finalize")
+    g.add_conditional_edges(
+        "fallback", nodes.route_after_fallback, {"await_review": "await_review", "finalize": "finalize"},
+    )
+    g.add_edge("await_review", "finalize")
     g.add_edge("finalize", END)
 
     return g.compile(checkpointer=checkpointer)
@@ -55,11 +67,17 @@ def build_graph(checkpointer=None):
 
 @lru_cache(maxsize=1)
 def get_graph():
+    """Graph WITHOUT a checkpointer: nothing is stored, runs cannot be replayed, resumed or paused for review.
+    Use it for tests and evaluation only. API routes must use get_persistent_graph()."""
     return build_graph()
 
 @lru_cache(maxsize=1)
 def get_persistent_graph():
-    """Same graph with a SQLite checkpointer: every step of every run is stored under its thread_id."""
+    """Same graph with a SQLite checkpointer: every step of every run is stored under its thread_id.
+
+    Concurrency: one shared connection (check_same_thread=False) is fine for a single-user demo, but writes
+    serialize and can raise "database is locked" under parallel load (for example a parallel eval harness).
+    For that, use one connection per worker or move the checkpointer to Postgres."""
     import sqlite3
     from pathlib import Path
 

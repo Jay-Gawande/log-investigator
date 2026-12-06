@@ -1,19 +1,19 @@
 import os
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 import uuid
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from .explore.queries import MAX_RANGE, UUID_RE
 from .explore.router import router as explore_router
 from .investigator.pipeline import investigate
 from .investigator.report import to_markdown
 from .agent.runner import investigate_agent, load_investigation
-from .agent.streaming import stream_investigation
+from .agent.streaming import stream_investigation, stream_resume
 from .llm_providers import get_chain
 
 app = FastAPI(
@@ -64,6 +64,26 @@ class InvestigationRequest(BaseModel):
         return value
 
 
+class StreamRequest(InvestigationRequest):
+    review: bool = Field(False, description="Let the run pause for a human decision when its answer is uncertain.")
+
+
+class ReviewDecision(BaseModel):
+    action: Literal["approve", "override"]
+    service: str | None = Field(None, max_length=100)
+    error_type: str | None = Field(None, max_length=100)
+    note: str = Field("", max_length=500)
+
+    @model_validator(mode="after")
+    def override_needs_a_cause(self):
+        if self.action == "override" and not ((self.service or "").strip() and (self.error_type or "").strip()):
+            raise ValueError("an override needs both service and error_type")
+        return self
+
+
+SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -97,12 +117,28 @@ def run_agent_investigation(req: InvestigationRequest):
     return investigate_agent(req.description, req.start, req.end, thread_id=str(uuid.uuid4()))
 
 @app.post("/investigate/agent/stream")
-def stream_agent_investigation(req: InvestigationRequest):
-    """Server-Sent Events: a 'step' event for every agent step, then 'result' (or 'error')."""
+def stream_agent_investigation(req: StreamRequest):
+    """Server-Sent Events: a 'step' event for every agent step, then 'result' (or 'review' / 'error')."""
     return StreamingResponse(
-        stream_investigation(req.description, req.start, req.end),
+        stream_investigation(req.description, req.start, req.end, review=req.review),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        headers=SSE_HEADERS,
+    )
+
+
+@app.post("/investigations/{investigation_id}/resume")
+def resume_investigation(investigation_id: str, decision: ReviewDecision):
+    """Answer a run that is paused for review. Streams the rest of the run like /investigate/agent/stream."""
+    if not UUID_RE.match(investigation_id):
+        raise HTTPException(status_code=422, detail="investigation_id must be a UUID")
+    stored = load_investigation(investigation_id)
+    if stored is None:
+        raise HTTPException(status_code=404, detail="investigation not found")
+    if stored.get("done") or not stored.get("review"):
+        raise HTTPException(status_code=409, detail="this investigation is not waiting for a review")
+    payload = decision.model_dump(exclude_none=True)
+    return StreamingResponse(
+        stream_resume(investigation_id, payload), media_type="text/event-stream", headers=SSE_HEADERS,
     )
 
 

@@ -2,6 +2,7 @@ import pandas as pd
 
 from .evidence import collect_evidence
 from .reasoning import find_root_cause
+from .scope import collect_scoped
 
 
 def to_jsonable(o):
@@ -26,7 +27,7 @@ def to_jsonable(o):
 
 def investigate(description, start, end):
     """Run the full investigation: incident -> report data."""
-    evidence = collect_evidence(start, end)
+    evidence, scope = collect_scoped(collect_evidence, description, start, end)
     if evidence is None:
         return {
             "status": "no_anomaly_found",
@@ -45,4 +46,6 @@ def investigate(description, start, end):
         "verification": verification,
         "attempts": attempts,
     }
+    if scope:
+        result["scope"] = scope
     return to_jsonable(result)

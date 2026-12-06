@@ -117,12 +117,26 @@ def _rejected_block(attempts_log):
     return "\n".join(lines) + "\n"
 
 
+def _description(state):
+    """The user's description plus plain facts about how the search window was chosen."""
+    notes = []
+    scope = state.get("scope") or {}
+    if scope.get("used"):
+        notes.append(f"The description mentions {', '.join(scope['hints'])}, so the search was narrowed to "
+                     f"{scope['start']} -> {scope['end']}.")
+    others = ((state.get("evidence") or {}).get("period") or {}).get("other_windows_found") or 0
+    if others:
+        notes.append(f"{others} other anomalous window(s) exist in the searched range; the window below is the one "
+                     "with the most bad log lines. If the description points at a different time, say so in your answer.")
+    return state["description"] + ("\n" + " ".join(notes) if notes else "")
+
+
 def build_plan_prompt(state, tools, remaining):
     evidence = _compact_evidence(state["evidence"])
     return _fit(lambda ev, shown, obs: PLAN_TEMPLATE.format(
         remaining=remaining,
         catalog=tool_catalog(tools),
-        description=state["description"],
+        description=_description(state),
         evidence=_data(evidence, ev),
         rejected=_rejected_block(state.get("attempts_log", [])),
         observations=_observations_block(state.get("observations", []), shown, obs),
@@ -132,7 +146,7 @@ def build_plan_prompt(state, tools, remaining):
 def build_propose_prompt(state):
     evidence = _compact_evidence(state["evidence"])
     return _fit(lambda ev, shown, obs: PROPOSE_TEMPLATE.format(
-        description=state["description"],
+        description=_description(state),
         evidence=_data(evidence, ev),
         rejected=_rejected_block(state.get("attempts_log", [])),
         observations=_observations_block(state.get("observations", []), shown, obs),

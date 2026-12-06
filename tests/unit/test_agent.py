@@ -3,8 +3,12 @@ from datetime import datetime
 
 import pandas as pd
 import pytest
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+from pydantic import ValidationError
 
 from app.agent import nodes, runner, tools
+from app.agent.graph import build_graph
 from app.agent.schemas import Hypothesis, NextAction
 
 START, END = datetime(2026, 10, 1), datetime(2026, 10, 1, 23, 59, 59)
@@ -276,3 +280,214 @@ def test_compare_windows_clamps_lookback(monkeypatch):
     tool.invoke({"minutes_before": 100000})
 
     assert (start - seen["b"]).total_seconds() == tools.MAX_LOOKBACK_MIN * 60
+
+
+# ------------------------------------------------------------------ review fixes
+
+def _hyp_kwargs(**kw):
+    base = dict(root_cause_service="db-service", root_cause_error_type="E", explanation="x",
+                propagation_path=["db-service"], confidence=0.9)
+    base.update(kw)
+    return base
+
+
+def test_confidence_percentage_is_normalized():
+    assert Hypothesis(**_hyp_kwargs(confidence=98)).confidence == 0.98
+    assert Hypothesis(**_hyp_kwargs(confidence="95%")).confidence == 0.95
+    assert Hypothesis(**_hyp_kwargs(confidence=0.4)).confidence == 0.4
+
+
+def test_confidence_far_out_of_range_still_fails():
+    with pytest.raises(ValidationError):
+        Hypothesis(**_hyp_kwargs(confidence=250))
+
+
+def test_propagation_path_always_contains_the_root_cause():
+    assert Hypothesis(**_hyp_kwargs(propagation_path=[])).propagation_path == ["db-service"]
+    h = Hypothesis(**_hyp_kwargs(propagation_path=["api-gateway"]))
+    assert h.propagation_path == ["db-service", "api-gateway"]
+
+
+def test_next_action_numbers_are_clamped_not_rejected():
+    assert act("search_logs", limit=100000).limit == 500
+    assert act("compare_windows", minutes_before=-5).minutes_before == 0
+    assert act("compare_windows", minutes_before=10**7).minutes_before == 1440
+
+
+def test_revise_clears_llm_failed_and_keeps_total_budget():
+    out = nodes.revise({"attempt": 1, "llm_failed": True, "tool_calls_used": 4, "total_tool_calls": 4})
+    assert out["llm_failed"] is False and out["tool_calls_used"] == 0
+    assert "total_tool_calls" not in out              # untouched, so it keeps counting
+
+
+def test_fallback_reason_names_node_and_exception(agent):
+    agent(plans=[RuntimeError("quota")], verdicts=[OK])
+    result = runner.investigate_agent("d", START, END)
+    assert result["fallback_reason"] == "llm_error:plan:RuntimeError"
+    assert result["attempts"][-1]["reason"] == result["fallback_reason"]
+
+
+def test_fallback_reason_verify_failed(agent, monkeypatch):
+    monkeypatch.setattr(nodes, "AGENT_MAX_ATTEMPTS", 1)
+    agent(plans=[act("finish")], hyps=[WRONG], verdicts=[BAD, OK])
+    assert runner.investigate_agent("d", START, END)["fallback_reason"] == "verify_failed"
+
+
+def test_llm_answer_has_no_fallback_reason(agent):
+    agent(plans=[act("finish")], hyps=[GOOD], verdicts=[OK])
+    assert "fallback_reason" not in runner.investigate_agent("d", START, END)
+
+
+def test_verifier_exception_becomes_failed_verification(agent, monkeypatch):
+    monkeypatch.setattr(nodes, "AGENT_MAX_ATTEMPTS", 1)
+    agent(plans=[act("finish")], hyps=[GOOD], verdicts=[])
+    n = {"calls": 0}
+
+    def flaky(h, s, e):
+        n["calls"] += 1
+        if n["calls"] == 1:
+            raise KeyError("boom")
+        return OK
+
+    monkeypatch.setattr(nodes, "verify", flaky)
+    result = runner.investigate_agent("d", START, END)
+
+    assert "KeyError" in result["attempts"][0]["verification"]["error"]
+    assert result["fallback_reason"] == "verify_error"
+    assert result["status"] == "ok"                   # the run survived
+
+
+def test_fallback_never_raises_on_bad_evidence(agent, evidence):
+    evidence["timeline"] = [{"service": "x"}]         # no first_seen / occurrences: rule_based_hypothesis cannot run
+    agent(plans=[RuntimeError("down")], verdicts=[BAD])
+
+    result = runner.investigate_agent("d", START, END)
+
+    assert result["status"] == "ok"
+    assert result["hypothesis"]["root_cause_service"] == "unknown"
+    assert result["hypothesis"]["source"] == "rule_based_fallback"
+    assert result["verification"]["verified"] is False
+    assert "error" in result["attempts"][-1]
+
+
+def test_total_tool_budget_spans_attempts(agent, monkeypatch):
+    monkeypatch.setattr(nodes, "AGENT_MAX_TOOL_CALLS", 2)
+    monkeypatch.setattr(nodes, "AGENT_MAX_TOTAL_TOOL_CALLS", 3)
+    ft = FakeTool("search_logs", {"lines": []})
+    agent(plans=[act("search_logs", service="a"), act("search_logs", service="b"), act("search_logs", service="c")],
+          hyps=[WRONG, GOOD], verdicts=[BAD, OK], fake_tools={"search_logs": ft})
+
+    result = runner.investigate_agent("d", START, END)
+
+    assert [c["service"] for c in ft.calls] == ["a", "b", "c"]   # 2 in attempt 1, only 1 left for attempt 2
+    assert result["agent"]["tool_calls"] == 3
+
+
+def test_revised_attempt_may_repeat_a_call_from_an_earlier_attempt(agent):
+    ft = FakeTool("compare_windows", {"ok": True})
+    agent(plans=[act("compare_windows", minutes_before=30), act("finish"),
+                 act("compare_windows", minutes_before=30), act("finish")],
+          hyps=[WRONG, GOOD], verdicts=[BAD, OK], fake_tools={"compare_windows": ft})
+
+    runner.investigate_agent("d", START, END)
+
+    assert len(ft.calls) == 2                         # not "duplicate call skipped" in attempt 2
+
+
+def test_time_hint_in_description_narrows_collect(agent, monkeypatch, evidence):
+    agent(plans=[act("finish")], hyps=[GOOD], verdicts=[OK])
+    seen = []
+    monkeypatch.setattr(nodes, "collect_evidence", lambda s, e: seen.append((s, e)) or evidence)
+
+    result = runner.investigate_agent("Users could not log in around 9 AM", START, END)
+
+    assert seen == [(datetime(2026, 10, 1, 8), datetime(2026, 10, 1, 10))]
+    assert result["scope"]["hints"] == ["09:00"]
+    assert result["requested_range"]["start"] == str(START)   # the user's range is reported unchanged
+
+
+# ------------------------------------------------------------------ human review
+
+def _paused_run(agent, hyp_, verdicts, thread="t1"):
+    """Run the real graph (in-memory checkpointer, fake LLM/verifier) with review on."""
+    agent(plans=[act("finish")], hyps=[hyp_], verdicts=verdicts)
+    graph = build_graph(MemorySaver())
+    config = runner.run_config(thread)
+    graph.invoke(runner.initial_state("d", START, END, human_review=True), config=config)
+    return graph, config
+
+
+def test_review_reasons_only_when_review_is_on():
+    state = {"hypothesis": {"source": "llm", "confidence": 0.4}, "verification": {"verified": True}}
+    assert nodes.review_reasons(state) == []
+    reasons = nodes.review_reasons({**state, "human_review": True})
+    assert reasons == ["The model's confidence is low (40%)."]
+
+
+def test_review_reasons_for_fallback_and_failed_verification():
+    state = {"human_review": True, "hypothesis": {"source": "rule_based_fallback", "confidence": 0.5},
+             "verification": {"verified": False}}
+    reasons = nodes.review_reasons(state)
+    assert len(reasons) == 2                           # fallback + not verified; the 0.5 is not "the model's"
+
+
+def test_confident_verified_answer_does_not_pause(agent):
+    graph, config = _paused_run(agent, GOOD, [OK])     # confidence 0.9
+    snap = graph.get_state(config)
+    assert snap.next == () and snap.values["result"]["status"] == "ok"
+    assert "review" not in snap.values["result"]
+
+
+def test_low_confidence_pauses_and_approve_finishes(agent):
+    low = Hypothesis(**_hyp_kwargs(confidence=0.4))
+    graph, config = _paused_run(agent, low, [OK])
+
+    snap = graph.get_state(config)
+    assert snap.next == ("await_review",)
+    payload = snap.tasks[0].interrupts[0].value
+    assert "confidence is low (40%)" in payload["reasons"][0]
+    assert payload["hypothesis"]["root_cause_service"] == "db-service"
+    assert {c["service"] for c in payload["candidates"]} >= {"db-service", "api-gateway"}
+
+    graph.invoke(Command(resume={"action": "approve", "note": "looks right"}), config=config)
+
+    result = graph.get_state(config).values["result"]
+    assert result["review"]["action"] == "approve"
+    assert result["review"]["note"] == "looks right"
+    assert result["review"]["original"]["service"] == "db-service"
+    assert result["hypothesis"]["source"] == "llm"
+
+
+def test_override_replaces_the_cause_and_is_verified(agent):
+    low = Hypothesis(**_hyp_kwargs(confidence=0.4))
+    graph, config = _paused_run(agent, low, [OK, BAD], thread="t2")   # 2nd verdict: the human's pick
+
+    graph.invoke(Command(resume={"action": "override", "service": "auth-service",
+                                 "error_type": "BAD_PASSWORD", "note": "saw it before"}), config=config)
+
+    values = graph.get_state(config).values
+    result = values["result"]
+    assert result["hypothesis"]["source"] == "human_override"
+    assert result["hypothesis"]["root_cause_service"] == "auth-service"
+    assert result["hypothesis"]["propagation_path"][0] == "auth-service"
+    assert result["verification"]["verified"] is False          # the logs do not support the human's choice
+    assert result["review"]["action"] == "override"
+    assert result["review"]["original"]["service"] == "db-service"
+    review_step = [s for s in values["steps"] if s["node"] == "review"][0]
+    assert review_step["decision"] == "override" and review_step["verified"] is False
+
+
+def test_fallback_answer_pauses_for_review_when_requested(agent):
+    agent(plans=[RuntimeError("down")], verdicts=[BAD])
+    graph = build_graph(MemorySaver())
+    config = runner.run_config("t3")
+    graph.invoke(runner.initial_state("d", START, END, human_review=True), config=config)
+
+    assert graph.get_state(config).next == ("await_review",)
+
+
+def test_a_run_without_review_never_pauses_even_when_uncertain(agent):
+    low = Hypothesis(**_hyp_kwargs(confidence=0.1))
+    agent(plans=[act("finish")], hyps=[low], verdicts=[OK])
+    result = runner.investigate_agent("d", START, END)
+    assert result["status"] == "ok" and "review" not in result

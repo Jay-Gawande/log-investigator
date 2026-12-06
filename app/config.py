@@ -30,7 +30,11 @@ LLM_BREAKER_SECONDS = float(os.environ.get("LLM_BREAKER_SECONDS", "60"))
 
 # LangGraph agent limits
 AGENT_MAX_ATTEMPTS = int(os.environ.get("AGENT_MAX_ATTEMPTS", "3"))
-AGENT_MAX_TOOL_CALLS = int(os.environ.get("AGENT_MAX_TOOL_CALLS", "6"))
+AGENT_MAX_TOOL_CALLS = int(os.environ.get("AGENT_MAX_TOOL_CALLS", "6"))        # per attempt
+AGENT_MAX_TOTAL_TOOL_CALLS = int(os.environ.get("AGENT_MAX_TOTAL_TOOL_CALLS", "12"))  # whole run, all attempts
+
+# A run started with review on pauses for a human when the model's confidence is below this
+AGENT_REVIEW_CONFIDENCE = float(os.environ.get("AGENT_REVIEW_CONFIDENCE", "0.6"))
 
 # Prompt size guard in characters (JSON is roughly 3 chars per token). Keep it well under the model's REAL context window.
 AGENT_PROMPT_CHARS = int(os.environ.get("AGENT_PROMPT_CHARS", "16000"))
